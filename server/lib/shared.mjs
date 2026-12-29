@@ -11,11 +11,14 @@
 // Keep names, prices and rules identical to the SPACES list in book.html.
 //   open      date windows that can be booked: [first night, checkout day of the last night].
 //             An empty list closes the space completely; leave it out to open every date.
+//   short     optional short-stay window with its own minimum and nightly prices, for
+//             stays fully between from and to; rates are [from this night on, price].
 //   cleaning  one-off cleaning fee per stay, added to the total.
 export const SPACES = {
   cosy:     { name: "Cosy Room in City Center", rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_COSY" },
   feelhome: { name: "Feel Home Room",           rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_FEELHOME" },
-  flat:     { name: "Flat with Balcony",        rate: 70,  sleeps: 4, minNights: 30, cleaning: 120, open: [["2027-01-01", "2027-04-01"]], ical: "ICAL_FLAT" },
+  flat:     { name: "Flat with Balcony",        rate: 70,  sleeps: 4, minNights: 30, cleaning: 120, open: [["2027-01-01", "2027-04-01"]], ical: "ICAL_FLAT",
+    short: { from: "2026-12-29", to: "2027-01-16", minNights: 2, rates: [["2026-12-28", 230], ["2027-01-01", 150], ["2027-01-04", 160], ["2027-01-11", 250], ["2027-01-15", 200]] } },
 };
 
 // Everything outside a space's open windows, as taken ranges.
@@ -23,12 +26,31 @@ export function closedRanges(space) {
   if (!space.open) return [];
   const out = [];
   let from = "2000-01-01";
-  for (const [a, z] of [...space.open].sort()) {
+  for (const [a, z] of [...space.open, ...(space.short ? [[space.short.from, space.short.to]] : [])].sort()) {
     if (a > from) out.push([from, a]);
     if (z > from) from = z;
   }
   out.push([from, "2100-01-01"]);
   return out;
+}
+
+// Price of the nights (without cleaning), or null when the stay breaks the rules.
+export function stayPrice(space, checkin, checkout) {
+  const DAY = 864e5, start = Date.parse(checkin + "T00:00:00Z");
+  const nights = Math.round((Date.parse(checkout + "T00:00:00Z") - start) / DAY);
+  const s = space.short;
+  if (s && checkin >= s.from && checkout <= s.to) {
+    if (nights < s.minNights) return null;
+    let sum = 0;
+    for (let i = 0; i < nights; i++) {
+      const night = new Date(start + i * DAY).toISOString().slice(0, 10);
+      sum += s.rates.filter(([a]) => a <= night).pop()[1];
+    }
+    return sum;
+  }
+  if (nights < space.minNights) return null;
+  if (space.open && !space.open.some(([a, z]) => checkin >= a && checkout <= z)) return null;
+  return nights * space.rate;
 }
 
 const ROOMS_IN_FLAT = ["cosy", "feelhome"];

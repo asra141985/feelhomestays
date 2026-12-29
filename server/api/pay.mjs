@@ -1,7 +1,7 @@
 // Starts a payment for a stay. The price is worked out here from the dates,
 // never taken from the browser, and the dates are re-checked against the
 // calendars right before the guest is sent to Stripe or PayPal.
-import { SPACES, env, payments, takenAll, paypal, json, siteOrigin } from "../lib/shared.mjs";
+import { SPACES, stayPrice, env, payments, takenAll, paypal, json, siteOrigin } from "../lib/shared.mjs";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 864e5;
@@ -19,7 +19,8 @@ export default async (req) => {
   const tIn = Date.parse(b.checkin + "T00:00:00Z"), tOut = Date.parse(b.checkout + "T00:00:00Z");
   if (Number.isNaN(tIn) || Number.isNaN(tOut)) return json({ error: "bad_request" }, 400);
   const nights = Math.round((tOut - tIn) / DAY);
-  if (nights < space.minNights || nights > 365) return json({ error: "nights" }, 400);
+  const stay = stayPrice(space, b.checkin, b.checkout);
+  if (nights < 1 || nights > 365 || stay === null) return json({ error: "nights" }, 400);
   if (tIn < Date.now() - 2 * DAY) return json({ error: "past" }, 400);
   if (!Number.isInteger(guests) || guests < 1 || guests > space.sleeps) return json({ error: "guests" }, 400);
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) return json({ error: "contact" }, 400);
@@ -30,7 +31,7 @@ export default async (req) => {
   if (clash) return json({ error: "taken" }, 409);
 
   const cleaning = space.cleaning || 0;
-  const total = nights * space.rate + cleaning;
+  const total = stay + cleaning;
   const origin = siteOrigin(req);          // the website
   const self = new URL(req.url).origin;    // this server
   const title = `${space.name}: ${b.checkin} to ${b.checkout}`;
