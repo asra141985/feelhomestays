@@ -264,7 +264,7 @@
 const SPACES = [
   { id:'cosy',     name:'Cosy Room in City Center', kind:'Private room · Shared flat', specs:'1 sofa bed · Shared bathroom', rate:100, sleeps:2, minNights:1,  cleaning:0,   open:[] },
   { id:'feelhome', name:'Feel Home Room',           kind:'Private room · Shared flat', specs:'1 bed · Shared bathroom',     rate:100, sleeps:2, minNights:1,  cleaning:0,   open:[] },
-  { id:'flat',     name:'Flat with Balcony',        kind:'Entire place · Balcony',     specs:'1 bedroom · 1 bed · 1 bath',  rate:70,  sleeps:4, minNights:30, cleaning:120, open:[['2027-01-01','2027-04-01']],
+  { id:'flat',     name:'Flat with Balcony',        kind:'Entire place · Balcony',     specs:'1 bedroom · 1 bed · 1 bath',  rate:70,  sleeps:4, minNights:30, cleaning:120, open:[],
     short:{ from:'2026-12-29', to:'2027-01-15', minNights:2, cleaning:60, linen:20, rates:[['2026-12-28',230],['2027-01-01',150],['2027-01-04',160],['2027-01-11',250]] } }
 ];
 /* open: date windows that can be booked, as [first night, checkout day of the last night].
@@ -297,6 +297,7 @@ const nice = n => fmtDay.format(new Date(n * DAY));
 const firstMonth = now.getFullYear() * 12 + now.getMonth();
 const shortOn = s => !!s.short && fromIso(s.short.to) - s.short.minNights >= TODAY;
 const windows = s => (s.open || []).concat(shortOn(s) ? [[s.short.from, s.short.to]] : []);
+const longOn = s => !s.open || s.open.some(([a, z]) => fromIso(z) > TODAY);
 const bookable = s => !s.open || windows(s).some(([a, z]) => fromIso(z) > TODAY);
 const state = { space: (SPACES.find(bookable) || SPACES[0]).id, guests: 1, cin: null, cout: null, month: firstMonth };
 let PAY = LIVE ? { stripe:false, paypal:false } : { stripe:true, paypal:true };
@@ -321,6 +322,12 @@ const fmtShort = new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'short'
 const openText = s => s.open.filter(([a, z]) => fromIso(z) > TODAY).map(([a, z]) => fmtShort.format(new Date(a + 'T00:00:00Z')) + ' – ' + fmtShort.format(new Date((fromIso(z) - 1) * DAY))).join(', ');
 const inShort = (s, a, b) => shortOn(s) && a >= fromIso(s.short.from) && b <= fromIso(s.short.to);
 const shortRate = (s, d) => s.short.rates.filter(([a]) => fromIso(a) <= d).pop()[1];
+// Lowest nightly price that can be booked right now.
+const fromRate = s => {
+  const prices = longOn(s) ? [s.rate] : [];
+  if (shortOn(s)) for (let d = Math.max(fromIso(s.short.from), TODAY); d < fromIso(s.short.to); d++) prices.push(shortRate(s, d));
+  return prices.length ? Math.min(...prices) : s.rate;
+};
 const fmtDate = iso => fmtShort.format(new Date(iso + 'T00:00:00Z'));
 const rangeFree = (a, b) => { for (let d = a; d < b; d++) if (!nightFree(d)) return false; return true; };
 
@@ -359,7 +366,7 @@ function renderSpaces() {
     label.append(input);
     const add = (cls, text) => { const el = document.createElement('span'); el.className = cls; el.textContent = text; label.append(el); return el; };
     add('kind', s.kind); add('name', s.name); add('specs', s.specs + ' · Sleeps ' + s.sleeps);
-    const rate = add('rate', ''); const b = document.createElement('b'); b.textContent = (shortOn(s) ? 'from ' : '') + euro(s.rate); const per = document.createElement('span'); per.textContent = ' / night'; rate.append(b, per);
+    const rate = add('rate', ''); const b = document.createElement('b'); b.textContent = (shortOn(s) ? 'from ' : '') + euro(fromRate(s)); const per = document.createElement('span'); per.textContent = ' / night'; rate.append(b, per);
     if (!bookable(s)) add('rule', 'Not available at the moment');
     else {
       if (shortOn(s)) {
@@ -368,10 +375,12 @@ function renderSpaces() {
         add('rule', 'Short stays ' + fmtDate(toIso(first)) + ' – ' + fmtDate(toIso(fromIso(s.short.to) - 1)) + ' · ' + s.short.minNights + '+ nights · ' + euro(Math.min(...prices)) + '–' + euro(Math.max(...prices)) + ' per night');
         if (feeText(s.short, euro)) add('rule', 'Short stays + ' + feeText(s.short, euro) + ' per stay');
       }
-      if (s.minNights >= 28) add('rule', 'Monthly stays · ' + euro(s.rate * 30) + ' per 30 nights');
-      else if (s.minNights > 1) add('rule', 'Stays of ' + s.minNights + '+ nights');
-      if (s.open) add('rule', (shortOn(s) ? 'Monthly stays open ' : 'Open ') + openText(s));
-      if (s.cleaning) add('rule', (shortOn(s) ? 'Monthly stays + ' : '+ ') + euro(s.cleaning) + ' cleaning fee per stay');
+      if (longOn(s)) {
+        if (s.minNights >= 28) add('rule', 'Monthly stays · ' + euro(s.rate * 30) + ' per 30 nights');
+        else if (s.minNights > 1) add('rule', 'Stays of ' + s.minNights + '+ nights');
+        if (s.open) add('rule', (shortOn(s) ? 'Monthly stays open ' : 'Open ') + openText(s));
+        if (s.cleaning) add('rule', (shortOn(s) ? 'Monthly stays + ' : '+ ') + euro(s.cleaning) + ' cleaning fee per stay');
+      }
     }
     box.append(label);
   });
@@ -435,11 +444,11 @@ function quote() {
     for (let d = state.cin; d < state.cout; d++) stay += shortRate(s, d);
     if (nights < s.short.minNights) why = s.name + ' needs at least ' + s.short.minNights + ' nights. You picked ' + nights + '.';
   } else if (nights < s.minNights) {
-    why = shortOn(s) && state.cin < fromIso(s.short.to)
+    why = !longOn(s) ? 'These dates are not available.' : shortOn(s) && state.cin < fromIso(s.short.to)
       ? 'Short stays must check out by ' + fmtDate(s.short.to) + '. Longer stays need at least ' + s.minNights + ' nights.'
       : s.name + ' needs at least ' + s.minNights + ' nights. You picked ' + nights + '.';
   } else if (s.open && !s.open.some(([a, z]) => state.cin >= fromIso(a) && state.cout <= fromIso(z))) {
-    why = 'Stays of ' + s.minNights + '+ nights can start from ' + fmtDate(s.open[0][0]) + '.';
+    why = longOn(s) ? 'Stays of ' + s.minNights + '+ nights can start from ' + fmtDate(s.open[0][0]) + '.' : 'These dates are not available.';
   }
   return { nights, stay, cleaning, linen, total: stay + cleaning + linen, short: !!why, why };
 }
@@ -450,7 +459,7 @@ function renderTotal() {
   const q = quote(), s = space(), bar = $('total');
   bar.classList.toggle('bad', !!(q && q.short));
   if (!bookable(s)) { $('when').textContent = s.name + ' is not available at the moment.'; $('sum').textContent = ''; }
-  else if (state.cin === null) { $('when').textContent = 'Choose an arrival day'; $('sum').textContent = (shortOn(s) ? 'from ' : '') + euro(s.rate) + ' / night'; }
+  else if (state.cin === null) { $('when').textContent = 'Choose an arrival day'; $('sum').textContent = (shortOn(s) ? 'from ' : '') + euro(fromRate(s)) + ' / night'; }
   else if (!q) { $('when').textContent = nice(state.cin) + ' → choose a departure day'; $('sum').textContent = euro(inShort(s, state.cin, state.cin + 1) ? shortRate(s, state.cin) : s.rate) + ' / night'; }
   else if (q.short) { $('when').textContent = q.why; $('sum').textContent = ''; }
   else {

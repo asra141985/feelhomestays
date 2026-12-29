@@ -17,7 +17,7 @@
 export const SPACES = {
   cosy:     { name: "Cosy Room in City Center", rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_COSY" },
   feelhome: { name: "Feel Home Room",           rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_FEELHOME" },
-  flat:     { name: "Flat with Balcony",        rate: 70,  sleeps: 4, minNights: 30, cleaning: 120, open: [["2027-01-01", "2027-04-01"]], ical: "ICAL_FLAT",
+  flat:     { name: "Flat with Balcony",        rate: 70,  sleeps: 4, minNights: 30, cleaning: 120, open: [], ical: "ICAL_FLAT",
     short: { from: "2026-12-29", to: "2027-01-15", minNights: 2, cleaning: 60, linen: 20, rates: [["2026-12-28", 230], ["2027-01-01", 150], ["2027-01-04", 160], ["2027-01-11", 250]] } },
 };
 
