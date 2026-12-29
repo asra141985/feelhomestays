@@ -1,7 +1,7 @@
 // Starts a payment for a stay. The price is worked out here from the dates,
 // never taken from the browser, and the dates are re-checked against the
 // calendars right before the guest is sent to Stripe or PayPal.
-import { SPACES, stayPrice, env, payments, takenAll, paypal, json, siteOrigin } from "../lib/shared.mjs";
+import { SPACES, stayPrice, stayFees, env, payments, takenAll, paypal, json, siteOrigin } from "../lib/shared.mjs";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 864e5;
@@ -30,13 +30,14 @@ export default async (req) => {
   const clash = (spaces[b.space] || []).some(([a, z]) => a < b.checkout && z > b.checkin);
   if (clash) return json({ error: "taken" }, 409);
 
-  const cleaning = space.cleaning || 0;
-  const total = stay + cleaning;
+  const { cleaning, linen } = stayFees(space, b.checkin, b.checkout);
+  const total = stay + cleaning + linen;
   const origin = siteOrigin(req);          // the website
   const self = new URL(req.url).origin;    // this server
   const title = `${space.name}: ${b.checkin} to ${b.checkout}`;
   const detail = `${nights} ${nights === 1 ? "night" : "nights"}, ${guests} ${guests === 1 ? "guest" : "guests"}` +
-    (cleaning ? `, incl. EUR ${cleaning} cleaning fee` : "");
+    (cleaning ? `, incl. EUR ${cleaning} cleaning fee` : "") +
+    (linen ? `, incl. EUR ${linen} linen fee` : "");
 
   try {
     if (b.method === "stripe") {

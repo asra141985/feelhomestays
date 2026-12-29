@@ -18,7 +18,7 @@ export const SPACES = {
   cosy:     { name: "Cosy Room in City Center", rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_COSY" },
   feelhome: { name: "Feel Home Room",           rate: 100, sleeps: 2, minNights: 1,  cleaning: 0,   open: [], ical: "ICAL_FEELHOME" },
   flat:     { name: "Flat with Balcony",        rate: 70,  sleeps: 4, minNights: 30, cleaning: 120, open: [["2027-01-01", "2027-04-01"]], ical: "ICAL_FLAT",
-    short: { from: "2026-12-29", to: "2027-01-15", minNights: 2, rates: [["2026-12-28", 230], ["2027-01-01", 150], ["2027-01-04", 160], ["2027-01-11", 250]] } },
+    short: { from: "2026-12-29", to: "2027-01-15", minNights: 2, cleaning: 60, linen: 20, rates: [["2026-12-28", 230], ["2027-01-01", 150], ["2027-01-04", 160], ["2027-01-11", 250]] } },
 };
 
 // Everything outside a space's open windows, as taken ranges.
@@ -51,6 +51,13 @@ export function stayPrice(space, checkin, checkout) {
   if (nights < space.minNights) return null;
   if (space.open && !space.open.some(([a, z]) => checkin >= a && checkout <= z)) return null;
   return nights * space.rate;
+}
+
+// One-off fees for a stay. Short stays have their own cleaning and linen fee.
+export function stayFees(space, checkin, checkout) {
+  const s = space.short;
+  if (s && checkin >= s.from && checkout <= s.to) return { cleaning: s.cleaning || 0, linen: s.linen || 0 };
+  return { cleaning: space.cleaning || 0, linen: 0 };
 }
 
 const ROOMS_IN_FLAT = ["cosy", "feelhome"];
